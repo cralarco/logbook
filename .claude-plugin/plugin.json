@@ -1,5 +1,5 @@
 {
-  "name": "explicaciones",
+  "name": "logbook",
   "version": "0.1.0",
   "description": "Bitácora de la sesión junto al chat, con las tareas pendientes, sin los bloques de código",
   "userConfig": {

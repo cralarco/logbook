@@ -3,19 +3,19 @@ import type { EngineInterface, Register } from 'claude-code'
 
 import type { Explanation, Focus, Task } from '../types'
 
-const PANE = 'explicaciones'
+const PANE = 'logbook'
 const TASKS_PANE = 'tareas'
 
 // El cambio de etiqueta descarta lo que una versión anterior guardó.
-const items = atom({ plugin: 'explicaciones', key: 'items' } as const, [], {
+const items = atom({ plugin: 'logbook', key: 'items' } as const, [], {
   shape: 'explanations-1',
 })
 
-const focusState = atom({ plugin: 'explicaciones', key: 'focus' } as const, { goal: '', last: '' } as Focus, {
+const focusState = atom({ plugin: 'logbook', key: 'focus' } as const, { goal: '', last: '' } as Focus, {
   shape: 'focus-1',
 })
 
-const tasksState = atom({ plugin: 'explicaciones', key: 'tasks' } as const, [] as Task[], {
+const tasksState = atom({ plugin: 'logbook', key: 'tasks' } as const, [] as Task[], {
   shape: 'tasks-3',
 })
 

@@ -8,7 +8,7 @@ export type Task = { id: string; text: string; done: boolean }
 
 declare module 'claude-code' {
   interface PluginState {
-    explicaciones: {
+    logbook: {
       items: Shaped<Explanation[]>
       focus: Shaped<Focus>
       tasks: Shaped<Task[]>
