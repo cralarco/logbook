@@ -165,8 +165,7 @@ export const register: Register = on => {
       </Text>
       {item.text
         .split('\n')
-        .filter(raw => raw.trim() !== '')
-        .map(raw => line(raw))}
+        .map(raw => (raw.trim() === '' ? <Text> </Text> : line(raw)))}
     </Box>
   </Button>
 ))}
