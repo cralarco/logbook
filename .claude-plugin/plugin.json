@@ -1,0 +1,6 @@
+{
+  "name": "explicaciones",
+  "version": "0.1.0",
+  "description": "Panel junto al chat con las explicaciones de Claude, sin los bloques de código",
+  "types": "./types/index.d.ts"
+}
