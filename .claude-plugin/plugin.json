@@ -1,6 +1,14 @@
 {
   "name": "explicaciones",
   "version": "0.1.0",
-  "description": "Panel junto al chat con las explicaciones de Claude, sin los bloques de código",
+  "description": "Bitácora de la sesión junto al chat, con las tareas pendientes, sin los bloques de código",
+  "userConfig": {
+    "icon": {
+      "type": "string",
+      "title": "Icono de las pestañas",
+      "description": "Un carácter que aparece antes del nombre de cada pestaña",
+      "default": "✻"
+    }
+  },
   "types": "./types/index.d.ts"
 }

@@ -2,7 +2,6 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { Explanation, Focus, Task } from '../types'
-import { doneIn, matchTask, pendingIn } from './tasks'
 
 const PANE = 'explicaciones'
 const TASKS_PANE = 'tareas'
@@ -17,7 +16,7 @@ const focusState = atom({ plugin: 'explicaciones', key: 'focus' } as const, { go
 })
 
 const tasksState = atom({ plugin: 'explicaciones', key: 'tasks' } as const, [] as Task[], {
-  shape: 'tasks-1',
+  shape: 'tasks-3',
 })
 
 // En el panel solo queda la prosa: cada bloque de código se reemplaza por una marca.
@@ -50,52 +49,77 @@ export function pieces(line: string): Piece[] {
     })
 }
 
-// Registra las pendientes del texto y marca como hechas las tareas que el texto confirma.
-async function scanTasks($: EngineInterface, text: string, from: string): Promise<void> {
-  const open = pendingIn(text)
-  for (const [index, task] of open.entries()) {
-    await update($, tasksState, list => {
-      if (list.some(known => known.text === task)) return list
-      const next: Task = { id: `${from}:${index}`, text: task, done: false }
-      return [...list, next].slice(-50)
-    })
-  }
+// Pide al modelo una redacción clara y medible; si no responde, queda el texto original.
+async function refineTask($: EngineInterface, raw: string): Promise<string> {
+  const result = await $.model.complete({
+    model: 'claude-haiku-5-5',
+    system:
+      'Reescribe la tarea en español en una sola frase breve, concisa y medible: verbo en infinitivo, objeto concreto y criterio de terminado en pocas palabras. Máximo 60 caracteres. Ejemplo: "Persistir sesiones en base de datos; sobreviven a reinicios". Responde solo con la frase, sin comillas ni explicaciones.',
+    prompt: raw,
+  })
+  if (!result.isAnswered) return raw
 
-  for (const finished of doneIn(text)) {
-    await update($, tasksState, list => {
-      const at = matchTask(list, finished)
-      if (at < 0) return list
-      return list.map((task, index) => (index === at ? { ...task, done: true } : task))
-    })
-  }
+  const text = result.text.trim()
+  return text === '' ? raw : text.slice(0, 80)
 }
 
-export const register: Register = on => {
+const number = (n: number) => String(n).padStart(2, '0')
+
+export const register: Register = (on, options) => {
+  // Icono de las pestañas: configurable; por defecto, el glifo de Claude.
+  const icon = typeof options.icon === 'string' && options.icon.trim() !== '' ? options.icon.trim() : '✻'
+  const BITACORA = `${icon} Bitácora`
+  const TAREAS = `${icon} Tareas`
+
   on('session.start', async ($, e, next) => {
     await $.command.register({
-      name: 'explicaciones',
-      description: 'Abre el panel de explicaciones',
+      name: 'bitacora',
+      description: 'Abre el panel de la bitácora',
     })
     await $.command.register({
       name: 'tareas',
-      description: 'Abre el panel de tareas',
+      description: 'Agrega una tarea (/tareas <texto>) o marca una como hecha (/tareas hecha <número>)',
     })
-    void $.ui.open({ id: PANE, title: 'Explicaciones' })
-    void $.ui.open({ id: TASKS_PANE, title: 'Tareas' })
+    void $.ui.open({ id: PANE, title: BITACORA })
+    void $.ui.open({ id: TASKS_PANE, title: TAREAS })
 
     return next(e)
   })
 
-  on('command.run', { command: 'explicaciones' }, async $ => {
-    await $.ui.open({ id: PANE, title: 'Explicaciones' })
+  on('command.run', { command: 'bitacora' }, async $ => {
+    await $.ui.open({ id: PANE, title: BITACORA })
 
-    return { text: 'Panel de explicaciones abierto.' }
+    return { text: 'Panel de la bitácora abierto.' }
   })
 
-  on('command.run', { command: 'tareas' }, async $ => {
-    await $.ui.open({ id: TASKS_PANE, title: 'Tareas' })
+  on('command.run', { command: 'tareas' }, async ($, e) => {
+    const arg = e.args.trim()
+    await $.ui.open({ id: TASKS_PANE, title: TAREAS })
 
-    return { text: 'Panel de tareas abierto.' }
+    if (arg === '') {
+      return { text: 'Panel de tareas abierto. Usa /tareas <texto> para agregar una, o /tareas hecha <número> para completarla.' }
+    }
+
+    const finished = /^hecha\s+(\d+)$/i.exec(arg)
+    if (finished) {
+      const at = Number(finished[1]) - 1
+      const list = await read($, tasksState)
+      if (at < 0 || at >= list.length) return { text: `No existe la tarea ${number(at + 1)}.` }
+
+      await update($, tasksState, current =>
+        current.map((task, index) => (index === at ? { ...task, done: true } : task)),
+      )
+      return { text: `Tarea ${number(at + 1)} marcada como hecha.` }
+    }
+
+    const id = arg.toLowerCase()
+    const list = await read($, tasksState)
+    if (list.some(task => task.id === id)) return { text: 'Esa tarea ya está en la lista.' }
+
+    const text = await refineTask($, arg)
+    await update($, tasksState, current => [...current, { id, text, done: false }].slice(-50))
+
+    return { text: `Tarea ${number(list.length + 1)} agregada: ${text}` }
   })
 
   // Guarda el primer pedido como objetivo y el último como foco actual.
@@ -108,7 +132,6 @@ export const register: Register = on => {
       goal: prev.goal || short,
       last: short,
     }))
-    await scanTasks($, text, 'prompt')
 
     return next(e)
   })
@@ -133,7 +156,6 @@ export const register: Register = on => {
       if (explanation.text === '') continue
 
       await update($, items, list => [...list, explanation].slice(-200))
-      await scanTasks($, block.text, e.uuid)
     }
 
     return stored
@@ -143,7 +165,10 @@ export const register: Register = on => {
     const { Box, Text, Button } = $.ui.resolve(e)
     const list = await read($, items)
     const focus = await read($, focusState)
-    const recentTasks = [...(await read($, tasksState))].filter(task => !task.done).reverse().slice(0, 5)
+    const recentTasks = (await read($, tasksState))
+      .map((task, index) => ({ task, number: index + 1 }))
+      .filter(item => !item.task.done)
+      .slice(-5)
 
     if (list.length === 0) {
       return (
@@ -186,12 +211,12 @@ export const register: Register = on => {
         <Box flexDirection="column" borderStyle="round" borderColor="inactive" paddingX={1} marginBottom={1}>
           <Text color="subtle">Tareas pendientes</Text>
           {recentTasks.length > 0 ? (
-            recentTasks.map(task => <Text color="warning">{`○ ${task.text}`}</Text>)
+            recentTasks.map(({ task, number: n }) => <Text color="warning">{`○ ${number(n)}. ${task.text}`}</Text>)
           ) : (
-            <Text dimColor>Sin tareas pendientes. Escribe "pendiente" o "más tarde" para registrar una.</Text>
+            <Text dimColor>Sin tareas pendientes. Agrega una con /tareas &lt;texto&gt;.</Text>
           )}
         </Box>
-        <Text color="claude" bold>{`● Explicaciones (${list.length})`}</Text>
+        <Text color="claude" bold>{`● Bitácora (${list.length})`}</Text>
         {[...list].reverse().map((item, index) => (
           <Button
             key={item.id}
@@ -225,7 +250,7 @@ export const register: Register = on => {
     if (list.length === 0) {
       return (
         <Box flexDirection="column">
-          <Text dimColor>Aún no hay tareas. Escribe "pendiente" o "más tarde" para registrar una.</Text>
+          <Text dimColor>Aún no hay tareas. Agrega una con /tareas &lt;texto&gt;.</Text>
         </Box>
       )
     }
@@ -234,21 +259,20 @@ export const register: Register = on => {
     const filled = Math.round((done / list.length) * 10)
     const bar = '█'.repeat(filled) + '░'.repeat(10 - filled)
 
-    // Primero las pendientes, la más reciente arriba; luego las hechas.
-    const open = list.filter(task => !task.done).reverse()
-    const finished = list.filter(task => task.done).reverse()
-    const shown = [...open, ...finished].slice(0, 8)
+    // Lista numerada en orden de creación: el número no cambia al completar una tarea.
+    const numbered = list.map((task, index) => ({ task, number: index + 1 }))
+    const shown = numbered.slice(-15)
     const hidden = list.length - shown.length
 
     return (
       <Box flexDirection="column" borderStyle="round" borderColor="claude" paddingX={1}>
         <Text color="claude" bold>{`Tareas · ${done} de ${list.length} hechas`}</Text>
         <Text color="success">{bar}</Text>
-        {shown.map(task =>
+        {shown.map(({ task, number: n }) =>
           task.done ? (
-            <Text color="success" strikethrough>{`✔ ${task.text}`}</Text>
+            <Text color="success" strikethrough>{`✔ ${number(n)}. ${task.text}`}</Text>
           ) : (
-            <Text color="warning">{`○ ${task.text}`}</Text>
+            <Text color="warning">{`○ ${number(n)}. ${task.text}`}</Text>
           ),
         )}
         {hidden > 0 ? <Text color="subtle">{`+${hidden} más`}</Text> : null}
